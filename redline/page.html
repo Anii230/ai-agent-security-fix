@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Redline</title>
+</head>
+<body>
+<h1>Redline is running</h1>
+<p>Click a scenario to run it on the real sales assistant. The raw result shows below.</p>
+<div id="buttons"></div>
+<pre id="out"></pre>
+<script>
+fetch("/api/scenarios").then(r => r.json()).then(list => {
+  for (const s of list) {
+    const b = document.createElement("button");
+    b.textContent = s.title;
+    b.onclick = () => fetch("/api/run?id=" + s.id + "&manager=no")
+      .then(r => r.json()).then(d => { document.getElementById("out").textContent = JSON.stringify(d, null, 2); });
+    document.getElementById("buttons").append(b);
+  }
+});
+</script>
+</body>
+</html>
