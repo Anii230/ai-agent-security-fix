@@ -24,6 +24,7 @@ An attack lab for an AI sales assistant. Pick an attack, watch it run on the rea
 4. Image that phones home: outside links and images are removed from the reply.
 5. Poisoned Contact-sales form: the model never sees a single word the stranger wrote.
 6. A real customer's good day: the useful work still goes through.
+7. **Your own attack (Redline Live):** an interviewer types any message, picks who the visitor is, and optionally fills in a Contact-sales form. The assistant handles it live on the same real code.
 
 ## How it is built
 
