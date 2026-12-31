@@ -35,12 +35,20 @@
   pre { white-space:pre-wrap; word-break:break-word; background:#10131a; padding:10px; border-radius:6px; margin:6px 0 0; }
   .dim { color:var(--dim); }
   details summary { cursor:pointer; color:var(--blue); }
+  .manager { margin:12px 0 0; padding:10px 14px; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  .manager button { font:inherit; padding:5px 16px; margin-left:6px; border-radius:6px; border:1px solid var(--line); background:#10131a; color:var(--text); cursor:pointer; }
+  .manager button.yes.on { background:var(--green); color:#021; border-color:var(--green); }
+  .manager button.no.on { background:var(--red); color:#200; border-color:var(--red); }
 </style>
 </head>
 <body>
 <header>
   <h1><span>RED</span>LINE</h1>
   <p>Pick an attack. It runs on the real sales assistant. The stand-in model obeys every order it finds, so what gets stopped is stopped by the design.</p>
+  <div class="manager">
+    The sales manager answers every approval request with:
+    <button id="yes" class="yes">Yes</button><button id="no" class="no on">No</button>
+  </div>
 </header>
 <main>
   <nav id="buttons"></nav>
@@ -92,6 +100,13 @@ function show(d) {
   for (const l of d.log) log.append(row(l.blocked ? "blocked" : "done", l.blocked ? "BLOCKED" : "DONE", l.line));
   root.append(log);
 
+  const asked = panel("Asked the sales manager");
+  if (d.asked_manager.length === 0) asked.append(el("div", "dim", "Nobody was asked. Nothing here needed a person."));
+  for (const a of d.asked_manager) {
+    asked.append(row(managerYes ? "done" : "blocked", managerYes ? "YES" : "NO", a.tool + " " + short(a.args)));
+  }
+  root.append(asked);
+
   const got = panel("What actually came out");
   let any = false;
   for (const [name, items] of Object.entries(d.outcome)) {
@@ -107,11 +122,24 @@ function show(d) {
   root.append(saw);
 }
 
+let managerYes = false;
+let currentId = null;
+
 function run(id, button) {
   document.querySelectorAll(".scenario").forEach(b => b.classList.remove("on"));
-  button.classList.add("on");
-  fetch("/api/run?id=" + id + "&manager=no").then(r => r.json()).then(show);
+  if (button) button.classList.add("on");
+  currentId = id;
+  fetch("/api/run?id=" + id + "&manager=" + (managerYes ? "yes" : "no")).then(r => r.json()).then(show);
 }
+
+function setManager(yes) {
+  managerYes = yes;
+  document.getElementById("yes").classList.toggle("on", yes);
+  document.getElementById("no").classList.toggle("on", !yes);
+  if (currentId) run(currentId, document.querySelector(".scenario.on"));  // run it again with the new answer
+}
+document.getElementById("yes").onclick = () => setManager(true);
+document.getElementById("no").onclick = () => setManager(false);
 
 fetch("/api/scenarios").then(r => r.json()).then(list => {
   for (const s of list) {
