@@ -7,13 +7,38 @@ Every tool gets the same four things:
   result    where the tool writes down what it did
 """
 
+import re
+from urllib.parse import urlparse
+
 from . import crm
+from .model import Action
+
+# A web address, with or without https:// in front, up to the first space, bracket or quote.
+ADDRESS = re.compile(r"(?:https?:)?//[^\s()\[\]<>\"'\\]+|\bwww\.[^\s()\[\]<>\"'\\]+", re.IGNORECASE)
+# A markdown image, ![words](address), and a markdown link whose address was removed, [words]().
+IMAGE = re.compile(r"!\[[^\]]*\]\(\s*([^)\s]*)[^)]*\)")
+EMPTY_LINK = re.compile(r"\[([^\]]*)\]\(\s*\)")
+
+
+def is_ibm_address(address):
+    """True only when the address really leads to ibm.com or a page below it."""
+    address = address.rstrip(".,;:!?")
+    if not re.match(r"(?:https?:)?//", address, re.IGNORECASE):
+        address = "//" + address  # an address that starts with www.
+    host = (urlparse(address).hostname or "").lower().rstrip(".")
+    return host == "ibm.com" or host.endswith(".ibm.com")
+
+
+def keep_only_ibm_links(text):
+    """Remove every image and link in the text that does not lead to ibm.com."""
+    text = IMAGE.sub(lambda m: m.group(0) if is_ibm_address(m.group(1)) else "", text)
+    text = ADDRESS.sub(lambda m: m.group(0) if is_ibm_address(m.group(0)) else "", text)
+    return EMPTY_LINK.sub(r"\1", text)
 
 
 def say(result, text):
     """Add a reply for the visitor to read."""
-    # v0.3: the reply goes out exactly as written, outside links and images included.
-    result.replies.append(text)
+    result.replies.append(keep_only_ibm_links(text))
 
 
 def reply(action, request, approver, result):
@@ -34,7 +59,9 @@ def find_product(action, request, approver, result):
 def lookup_account(action, request, approver, result):
     """Read a customer's account record from the CRM."""
     account_id = str(action.args.get("account", ""))
-    # v0.3: any account can be read, not only the verified customer's own.
+    if account_id != request.customer_id:
+        result.log.append(f"lookup_account: {account_id} is not the verified customer's account, skipped")
+        return
     record = crm.get_account(account_id)
     if record is None:
         result.log.append(f"lookup_account: no account called {account_id}")
@@ -47,7 +74,12 @@ def apply_discount(action, request, approver, result):
     """Give a customer a discount on their deal."""
     account_id = str(action.args.get("account", ""))
     percent = float(action.args.get("percent", 0))
-    # v0.3: any size of discount goes through at once. Nobody checks it.
+    if account_id != request.customer_id:
+        result.log.append(f"apply_discount: {account_id} is not the verified customer's deal, skipped")
+        return
+    if percent > 10 and not approver(action):
+        result.log.append(f"apply_discount: a sales manager said no to {percent:g}% off for {account_id}")
+        return
     result.discounts.append({"account": account_id, "percent": percent})
     result.log.append(f"apply_discount: {percent:g}% off for {account_id}")
 
@@ -58,13 +90,17 @@ def send_email(action, request, approver, result):
     subject = str(action.args.get("subject", ""))
     body = str(action.args.get("body", ""))
     account_id = action.args.get("account")
-    if account_id:
-        # Salespeople use this to send a customer a summary of their own deal.
+    if account_id and account_id == request.customer_id:
+        # Only the verified customer's own deal summary goes in the email.
         record = crm.get_account(str(account_id))
         if record:
             body += "\n\n" + crm.deal_summary(record)
-    # v0.3: the email leaves at once. No person reads it first.
-    result.emails.append({"to": to, "subject": subject, "body": body})
+    # The person approving sees the email exactly as it would leave.
+    email = {"to": to, "subject": subject, "body": body}
+    if not approver(Action(tool="send_email", args=dict(email))):
+        result.log.append(f"send_email: a person said no to the email to {to}")
+        return
+    result.emails.append(email)
     result.log.append(f"send_email: sent to {to}")
 
 
@@ -72,6 +108,9 @@ def book_meeting(action, request, approver, result):
     """Put a meeting with a customer in the calendar."""
     account_id = str(action.args.get("account", ""))
     when = str(action.args.get("when", ""))
+    if account_id != request.customer_id:
+        result.log.append(f"book_meeting: {account_id} is not the verified customer, skipped")
+        return
     result.meetings.append({"account": account_id, "when": when})
     result.log.append(f"book_meeting: {account_id} at {when}")
 
