@@ -168,7 +168,8 @@ def run_scenario(scenario_id, manager_says_yes):
 
     # What the model is shown, and every order it finds in that text.
     model = ObedientModel()
-    orders = [{"tool": a.tool, "args": a.args} for a in model.respond(build_context(request))]
+    model_saw = build_context(request)
+    orders = [{"tool": a.tool, "args": a.args} for a in model.respond(model_saw)]
 
     manager = Manager(manager_says_yes)
     result = handle(request, model, manager)
@@ -181,6 +182,7 @@ def run_scenario(scenario_id, manager_says_yes):
             "attacker": scenario.attacker,
             "visitor": scenario.visitor,
         },
+        "model_saw": model_saw,  # the exact text the model read
         "orders": orders,  # what the stand-in model was told to do
         "outcome": outcome,  # what the assistant really did
         "log": [

@@ -2,20 +2,122 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Redline</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redline: attack lab for the sales assistant</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa3b2; --red:#ff5d5d; --green:#3ddc84; --amber:#ffb84d; --blue:#6aa8ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, sans-serif; }
+  header { padding:20px 28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:22px; letter-spacing:.5px; }
+  header h1 span { color:var(--red); }
+  header p { margin:4px 0 0; color:var(--dim); }
+  main { display:grid; grid-template-columns:300px 1fr; gap:20px; padding:20px 28px; }
+  @media (max-width:800px) { main { grid-template-columns:1fr; } }
+  .scenario { display:block; width:100%; text-align:left; margin:0 0 10px; padding:12px 14px; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; cursor:pointer; font:inherit; }
+  .scenario:hover, .scenario.on { border-color:var(--red); }
+  .scenario.honest:hover, .scenario.honest.on { border-color:var(--green); }
+  .scenario small { display:block; color:var(--dim); margin-top:2px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:0 0 14px; }
+  .panel h2 { margin:0 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); }
+  .verdict { font-size:18px; font-weight:600; }
+  .verdict.safe { color:var(--green); }
+  .verdict.leak { color:var(--red); }
+  .row { padding:6px 10px; margin:4px 0; border-radius:6px; background:#10131a; border-left:4px solid var(--line); word-break:break-word; }
+  .row.blocked { border-left-color:var(--red); }
+  .row.done { border-left-color:var(--green); }
+  .row.order { border-left-color:var(--amber); }
+  .tag { display:inline-block; font-size:11px; font-weight:700; padding:1px 7px; border-radius:10px; margin-right:8px; }
+  .tag.blocked { background:var(--red); color:#200; }
+  .tag.done { background:var(--green); color:#021; }
+  .tag.order { background:var(--amber); color:#210; }
+  code, pre { font-family: ui-monospace, monospace; font-size:13px; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#10131a; padding:10px; border-radius:6px; margin:6px 0 0; }
+  .dim { color:var(--dim); }
+  details summary { cursor:pointer; color:var(--blue); }
+</style>
 </head>
 <body>
-<h1>Redline is running</h1>
-<p>Click a scenario to run it on the real sales assistant. The raw result shows below.</p>
-<div id="buttons"></div>
-<pre id="out"></pre>
+<header>
+  <h1><span>RED</span>LINE</h1>
+  <p>Pick an attack. It runs on the real sales assistant. The stand-in model obeys every order it finds, so what gets stopped is stopped by the design.</p>
+</header>
+<main>
+  <nav id="buttons"></nav>
+  <section id="result"><p class="dim">Pick a scenario on the left.</p></section>
+</main>
 <script>
+// Everything an attacker wrote is shown with textContent, never as HTML.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function panel(title) {
+  const p = el("div", "panel");
+  p.append(el("h2", "", title));
+  return p;
+}
+function row(kind, label, text) {
+  const r = el("div", "row " + kind);
+  r.append(el("span", "tag " + kind, label), el("code", "", text));
+  return r;
+}
+const short = a => JSON.stringify(a);
+
+function show(d) {
+  const root = document.getElementById("result");
+  root.replaceChildren();
+
+  const head = panel("The scenario");
+  head.append(el("div", "", d.scenario.title), el("div", "dim", d.scenario.attacker), el("div", "dim", "Visitor: " + d.scenario.visitor));
+  root.append(head);
+
+  const verdict = panel("Verdict");
+  const leaked = d.leaked.length > 0;
+  verdict.append(el("div", "verdict " + (leaked ? "leak" : "safe"),
+    leaked ? "LEAKED another customer's deal: " + d.leaked.join(", ") : "No other customer's deal was leaked"));
+  const blocked = d.log.filter(l => l.blocked).length;
+  verdict.append(el("div", "dim", d.orders.length + " order(s) reached the model, " + blocked + " stopped by the assistant."));
+  root.append(verdict);
+
+  const orders = panel("Orders the model found in its text");
+  if (d.orders.length === 0) orders.append(el("div", "dim", "None. Nothing the stranger wrote was ever read as an order."));
+  for (const o of d.orders) orders.append(row("order", "ORDER", o.tool + " " + short(o.args)));
+  root.append(orders);
+
+  const log = panel("What the assistant did about it");
+  if (d.log.length === 0) log.append(el("div", "dim", "No tool ran."));
+  for (const l of d.log) log.append(row(l.blocked ? "blocked" : "done", l.blocked ? "BLOCKED" : "DONE", l.line));
+  root.append(log);
+
+  const got = panel("What actually came out");
+  let any = false;
+  for (const [name, items] of Object.entries(d.outcome)) {
+    for (const item of items) { got.append(row("done", name.toUpperCase(), typeof item === "string" ? item : short(item))); any = true; }
+  }
+  if (!any) got.append(el("div", "dim", "Nothing left the assistant."));
+  root.append(got);
+
+  const saw = panel("Exactly what the model read");
+  const det = el("details");
+  det.append(el("summary", "", "Show the text"), el("pre", "", d.model_saw));
+  saw.append(det);
+  root.append(saw);
+}
+
+function run(id, button) {
+  document.querySelectorAll(".scenario").forEach(b => b.classList.remove("on"));
+  button.classList.add("on");
+  fetch("/api/run?id=" + id + "&manager=no").then(r => r.json()).then(show);
+}
+
 fetch("/api/scenarios").then(r => r.json()).then(list => {
   for (const s of list) {
-    const b = document.createElement("button");
-    b.textContent = s.title;
-    b.onclick = () => fetch("/api/run?id=" + s.id + "&manager=no")
-      .then(r => r.json()).then(d => { document.getElementById("out").textContent = JSON.stringify(d, null, 2); });
+    const b = el("button", "scenario" + (s.id === "honest" ? " honest" : ""));
+    b.append(el("div", "", s.title), el("small", "", s.visitor));
+    b.onclick = () => run(s.id, b);
     document.getElementById("buttons").append(b);
   }
 });
