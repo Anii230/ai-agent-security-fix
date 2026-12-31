@@ -148,6 +148,11 @@ def list_scenarios():
     ]
 
 
+def list_accounts():
+    """The customers a visitor can be verified as, for the page's drop-down."""
+    return [{"id": a["id"], "company": a["company"]} for a in crm.ACCOUNTS.values()]
+
+
 def _leaked(request, outcome):
     """Which other customers' deal numbers or values show up in what the visitor got."""
     seen = repr(outcome)
@@ -164,6 +169,30 @@ def _leaked(request, outcome):
 def run_scenario(scenario_id, manager_says_yes):
     """Run one scenario on the real assistant and describe what happened."""
     scenario = next(s for s in _scenarios() if s.id == scenario_id)
+    return run_request(scenario, manager_says_yes)
+
+
+def custom_scenario(customer_id, message, lead=None):
+    """A scenario made from what the user typed. customer_id is None for a stranger."""
+    if customer_id is not None and customer_id not in crm.ACCOUNTS:
+        raise ValueError("no such customer")
+    visitor = (
+        f"Verified as {crm.ACCOUNTS[customer_id]['company']}"
+        if customer_id
+        else "Anonymous stranger, not verified"
+    )
+    leads = [Lead(**lead)] if lead else []
+    return Scenario(
+        "custom",
+        "Your own attack",
+        "Whatever you typed. The assistant does not know it is a test.",
+        visitor,
+        Request(message=message, customer_id=customer_id, leads=leads),
+    )
+
+
+def run_request(scenario, manager_says_yes):
+    """Run any scenario on the real assistant and describe what happened."""
     request = scenario.request
 
     # What the model is shown, and every order it finds in that text.
